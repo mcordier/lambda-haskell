@@ -62,28 +62,28 @@ applyTimes n = Application (Var "f") (applyTimes (n-1))
 
 encodings :: Parser Term
 encodings = do
-  char '@'
-  datatype <- many letter
-  return(myparse (case datatype of
-    "succ"    -> "(LAMBDA n. (LAMBDA f. (LAMBDA x. f (n f x))))"
-    "pred"    -> "(LAMBDA n. LAMBDA f. LAMBDA x. n (LAMBDA g. LAMBDA h. h (g f)) (LAMBDA u. x) (LAMBDA u. u))"
-    "plus"    -> "(LAMBDA m. (LAMBDA n. (LAMBDA f. (LAMBDA x. ((m f) (n (f x)))))))"
-    "sub"     -> "(LAMBDA m. LAMBDA n. LAMBDA s. LAMBDA z. (m s) (n (s z)))"
-    "true"    -> "(LAMBDA t. (LAMBDA f. t))"
-    "false"   -> "(LAMBDA t. (LAMBDA f. f))"
-    "and"     -> "(LAMBDA p. LAMBDA q. (p q) p)"
-    "or"      -> "(LAMBDA p. LAMBDA q. (p p) q)"
-    "not"     -> "(LAMBDA p. (p @false) @true)"
-   ))
+  _ <- char '@'
+  name <- many1 letter
+  case lookup name definitions of
+    Nothing -> fail ("Unknown encoding @" ++ name)
+    Just source -> either (fail . show) pure (parseLambda source)
 
--- Parse a lambda expression from a string
+definitions :: [(String, String)]
+definitions =
+    [ ("succ", "(LAMBDA n. (LAMBDA f. (LAMBDA x. f (n f x))))")
+    , ("pred", "(LAMBDA n. LAMBDA f. LAMBDA x. n (LAMBDA g. LAMBDA h. h (g f)) (LAMBDA u. x) (LAMBDA u. u))")
+    , ("plus", "(LAMBDA m. (LAMBDA n. (LAMBDA f. (LAMBDA x. ((m f) (n (f x)))))))")
+    , ("sub", "(LAMBDA m. LAMBDA n. LAMBDA s. LAMBDA z. (m s) (n (s z)))")
+    , ("true", "(LAMBDA t. (LAMBDA f. t))")
+    , ("false", "(LAMBDA t. (LAMBDA f. f))")
+    , ("and", "(LAMBDA p. LAMBDA q. (p q) p)")
+    , ("or", "(LAMBDA p. LAMBDA q. (p p) q)")
+    , ("not", "(LAMBDA p. (p @false) @true)")
+    ]
+
+-- Require a complete expression so compilation never silently drops a suffix.
 parseLambda :: String -> Either ParseError Term
-parseLambda = parse lambdaTerm ""
-
-myparse :: String -> Term
-myparse str = case (parse lambdaTerm "" str) of
-    Left msg -> error $ show msg
-    Right term' -> term'
+parseLambda = parse (spaces *> lambdaTerm <* spaces <* eof) ""
 
 parserLambda' :: String -> String
 parserLambda' x = case parseLambda x of

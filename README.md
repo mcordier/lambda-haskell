@@ -1,4 +1,4 @@
-# Lambda Calculus Interpreter
+# Lambda Calculus Interpreter and SKI Compiler
 
 This project is a Lambda Calculus Interpreter implemented in Haskell. It allows you to parse Lambda Calculus expressions from strings, evaluate them, and perform various operations on them. The interpreter supports both standard Lambda Calculus expressions as well as Church numerals and predefined encodings.
 
@@ -10,23 +10,60 @@ This project is a Lambda Calculus Interpreter implemented in Haskell. It allows 
 - **Predefined Encodings**: Support for predefined encodings such as `succ`, `pred`, `plus`, `sub`, `true`, `false`, `and`, `or`, and `not`.
 - **Error Handling**: Handle parsing errors and invalid expressions gracefully.
 
+## Compile a term to SKI
+
+In the interpreter, prefix an expression with `:ski` to print its translation.
+Ordinary input still runs the existing evaluator. Both paths use the same
+parser, including Church numerals and the predefined encodings.
+
+```text
+> :ski LAMBDA x. x
+SKI: I
+> :ski LAMBDA x. y
+SKI: K y
+> :ski LAMBDA x. x x
+SKI: S I I
+> :ski (LAMBDA x. x) a
+SKI: I a
+```
+
+The compiler eliminates the innermost binder first. For a binder `x`, it
+uses `I` for `x` itself and `K t` whenever `t` is independent of `x`.
+Otherwise it uses `S` to pass the argument to both halves of an application.
+Free variables survive compilation. The printer quotes free names such as
+`"I"` to distinguish them from primitives. SKI output groups applications
+to the left, so `S I I` means `(S I) I`.
+
+Compilation stops before reduction. In GHCi, use `step` to perform one
+leftmost-outermost reduction at a time, even for terms that might diverge.
+
+```haskell
+ghci> import SKI
+ghci> step (I :@ Free "a")
+Just (Free "a")
+ghci> step (Free "a")
+Nothing
+```
+
+Run `stack test` to check the translation, reduction rules and interpreter.
+
 ## Getting Started
 
 To get started with the Lambda Calculus Interpreter, follow these steps:
 
 1. **Clone the Repository**: Clone this repository to your local machine using the following command:
    ```bash
-   git clone https://github.com/your_username/lambda-calculus-interpreter.git
+   git clone https://github.com/mcordier/lambda-haskell.git
    ```
 
 2. **Navigate to the Project Directory**: Change directory to the project folder:
    ```bash
-   cd lambda-calculus-interpreter
+   cd lambda-haskell
    ```
 
 3. **Build and Run**: Build and run the project using the Haskell compiler (GHC):
    ```bash
-   stack build
+   stack run lambda-exe
    ```
 
 4. **Input Lambda Expressions**: Enter Lambda Calculus expressions when prompted and observe the evaluation results.
