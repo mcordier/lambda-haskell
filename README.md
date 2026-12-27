@@ -78,9 +78,9 @@ Here's an example of how to run the interpreter:
 stack ghci
 ghci> repl
 > (@true @true) @false
-Result: (LAMBDA t'. (LAMBDA f'. t'))
+Result: (LAMBDA t. (LAMBDA f. t))
 > (@or @false) @true
-Result: (LAMBDA t'. (LAMBDA f'. t'))
+Result: (LAMBDA t. (LAMBDA f. t))
 > quit
 Exiting
 ghci> 
@@ -93,3 +93,8 @@ Enter a Lambda Calculus expression:
 ```
 
 Enter your expression at the prompt and press Enter. The interpreter will then parse and evaluate the expression, displaying the result.
+
+Applications associate to the left. Parenthesize abstractions used as arguments.
+The REPL uses weak call by value (10,000 steps) and can stop at an open stuck term.
+For full beta reduction, run `Evaluator.normalize 500 "@plus 1 1"` in GHCi.
+The first argument limits beta steps. Exhausting it does not prove divergence.

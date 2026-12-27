@@ -4,12 +4,8 @@ module Parser
       Term(..)
     ) where
 
-import Data.List
 import Text.Parsec
 import Text.Parsec.String (Parser)
-import Text.Parsec.Expr
-
-import Control.Monad.Identity (Identity)
 
 -- Define a data type for lambda calculus expressions
 data Term
@@ -20,43 +16,41 @@ data Term
 
 -- Parse a lambda expression
 lambdaTerm :: Parser Term
-lambdaTerm = lambdaAbstraction <|> lambdaApplication <|> simple
+lambdaTerm = lambdaAbstraction <|> lambdaApplication
 
 simple :: Parser Term
 simple = lambdaVar <|> paren <|> churchNum <|> encodings
 
 lambdaAbstraction :: Parser Term
 lambdaAbstraction = do
-      string "LAMBDA"
+      _ <- try (string "LAMBDA")
       spaces
-      var <- letter -- <|> char '$' <|> char '#'
-      char '.'
+      var <- identifier
+      _ <- char '.'
       spaces
       body <- lambdaTerm
-      return(Abstraction [var] body)
+      return(Abstraction var body)
 
 lambdaApplication :: Parser Term
-lambdaApplication = do
-  t1 <- simple
-  spaces
-  t2 <- many lambdaTerm <|> many simple
-  return(foldl Application t1 t2)
+lambdaApplication = foldl1 Application <$> many1 (simple <* spaces)
+
+identifier :: Parser String
+identifier = (:) <$> letter <*> many (char '\'')
 
 lambdaVar :: Parser Term
-lambdaVar = do
-  var <- letter
-  return(Var [var])
+lambdaVar = Var <$> identifier
 
 paren :: Parser Term
-paren = between (char '(') (char ')') lambdaTerm
+paren = between (char '(' *> spaces) (char ')') lambdaTerm
 
 -- Parse positive integers as Church numerals
 churchNum :: Parser Term
 churchNum = do
   v <- many1 digit
-  return(Abstraction "f" (Abstraction "x" (applyTimes (read v :: Int))))
+  return(Abstraction "f" (Abstraction "x" (applyTimes (read v :: Integer))))
 
 -- Apply the successor function n times
+applyTimes :: Integer -> Term
 applyTimes 0 = Var "x"
 applyTimes n = Application (Var "f") (applyTimes (n-1))
 
@@ -72,8 +66,8 @@ definitions :: [(String, String)]
 definitions =
     [ ("succ", "(LAMBDA n. (LAMBDA f. (LAMBDA x. f (n f x))))")
     , ("pred", "(LAMBDA n. LAMBDA f. LAMBDA x. n (LAMBDA g. LAMBDA h. h (g f)) (LAMBDA u. x) (LAMBDA u. u))")
-    , ("plus", "(LAMBDA m. (LAMBDA n. (LAMBDA f. (LAMBDA x. ((m f) (n (f x)))))))")
-    , ("sub", "(LAMBDA m. LAMBDA n. LAMBDA s. LAMBDA z. (m s) (n (s z)))")
+    , ("plus", "(LAMBDA m. (LAMBDA n. (LAMBDA f. (LAMBDA x. ((m f) (n f x))))))")
+    , ("sub", "(LAMBDA m. LAMBDA n. n @pred m)")
     , ("true", "(LAMBDA t. (LAMBDA f. t))")
     , ("false", "(LAMBDA t. (LAMBDA f. f))")
     , ("and", "(LAMBDA p. LAMBDA q. (p q) p)")

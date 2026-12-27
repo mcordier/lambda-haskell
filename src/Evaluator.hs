@@ -1,12 +1,12 @@
 module Evaluator
     ( evaluator
+    , normalize
     , isVal
     ) where
 
-import Data.List
+import Data.List (elemIndex, nub, delete)
+import Control.Applicative ((<|>))
 import Parser (Term(..), parseLambda)
-import Control.Exception
-import Data.Typeable
 
 type Info = Integer
 
@@ -20,11 +20,15 @@ data NlTerm = NlVar Info Integer Integer
  deriving (Show, Eq)
 
 termToString :: Context -> NlTerm -> String
-termToString ctx (NlAbs info x t1) = 
+termToString ctx (NlAbs _ x t1) =
     let (x', ctx') = freshName x ctx 
     in "(LAMBDA " ++ x' ++ ". " ++ termToString ctx' t1 ++ ")"
-termToString ctx (NlApp info t1 t2) = termToString ctx t1 ++ " " ++termToString ctx t2
-termToString ctx (NlVar info x n) = fst (getIndexElement ctx (fromIntegral x))
+termToString ctx (NlApp _ t1 t2) = termToString ctx t1 ++ " " ++ argument
+    where
+        argument = case t2 of
+            NlApp {} -> "(" ++ termToString ctx t2 ++ ")"
+            _ -> termToString ctx t2
+termToString ctx (NlVar _ x _) = fst (getIndexElement ctx (fromIntegral x))
 
 termShift :: Integer -> NlTerm -> NlTerm
 termShift d t = 
@@ -58,47 +62,46 @@ isVal :: NlTerm -> Bool
 isVal (NlAbs _  _  _) = True
 isVal _ = False
 
-eval' :: Context -> NlTerm -> NlTerm
-eval' ctx t = case t of
-    NlApp info (NlAbs _ x t12) v2 | isVal v2 ->
-        termSubstTop v2 t12
-    NlApp info v1 t2 | isVal v1 ->
-        let t2' = eval' ctx t2 in
-        NlApp info v1 t2'
-    NlApp info t1 t2 ->
-        let t1' = eval' ctx t1 in
-        NlApp info t1' t2
-    -- NlAbs info x t -> NlAbs info x (eval' ctx t)
-    _ -> t 
+type Step = NlTerm -> Maybe NlTerm
 
+eval' :: Step
+eval' (NlApp _ (NlAbs _ _ body) v) | isVal v = Just (termSubstTop v body)
+eval' (NlApp i f t) | isVal f = NlApp i f <$> eval' t
+eval' (NlApp i f t) = (\g -> NlApp i g t) <$> eval' f
+eval' _ = Nothing
 
-eval :: Context -> NlTerm -> NlTerm
-eval ctx t = let t' = (eval' ctx) t
-    in (if t' == t then t else eval ctx t')
+-- Leftmost outermost reduction, including under abstractions.
+normalStep :: Step
+normalStep (NlApp _ (NlAbs _ _ body) t) = Just (termSubstTop t body)
+normalStep (NlApp i f t) =
+    ((\g -> NlApp i g t) <$> normalStep f) <|> (NlApp i f <$> normalStep t)
+normalStep (NlAbs i x t) = NlAbs i x <$> normalStep t
+normalStep _ = Nothing
 
----------------- Convert Term to Nameless representation
+eval :: Step -> Int -> NlTerm -> Either String NlTerm
+eval step fuel t = case step t of
+    Nothing -> Right t
+    Just t' | fuel > 0 -> eval step (fuel - 1) t'
+            | otherwise -> Left "Step limit reached"
 
--- Function to convert a lambda term to its nameless representation
-termToNlTerm :: Term -> Context -> (NlTerm, Context)
-termToNlTerm (Var x) ctx =
-    case lookupIndex x ctx of
-        Just index -> (NlVar 0 (toInteger index) (toInteger $ length ctx), ctx)
-        Nothing -> error "Variable not found in context"
+freeVars :: Term -> [String]
+freeVars (Var x) = [x]
+freeVars (Abstraction x body) = delete x (freeVars body)
+freeVars (Application f t) = nub (freeVars f ++ freeVars t)
+
+termToNlTerm :: Term -> Context -> NlTerm
+termToNlTerm (Var x) ctx = case lookupIndex x ctx of
+    Just index -> NlVar 0 (toInteger index) (toInteger (length ctx))
+    Nothing -> error "Missing free variable"
 termToNlTerm (Abstraction x body) ctx =
-    let newCtx = (x, NameBind) : ctx
-        (newBody, updatedCtx) = termToNlTerm body newCtx
-    in (NlAbs 0 x newBody, updatedCtx)
-termToNlTerm (Application t1 t2) ctx =
-    let (nlT1, ctx1) = termToNlTerm t1 ctx
-        (nlT2, ctx2) = termToNlTerm t2 ctx1
-    in (NlApp 0 nlT1 nlT2, ctx2)
+    NlAbs 0 x (termToNlTerm body ((x, NameBind) : ctx))
+termToNlTerm (Application f t) ctx =
+    NlApp 0 (termToNlTerm f ctx) (termToNlTerm t ctx)
 
--- Helper function to generate a fresh name
 freshName :: String -> Context -> (String, Context)
 freshName x ctx = case lookupIndex x ctx of
-    Just index -> (x ++ "'", (x ++ "'", NameBind) : ctx)
-    Nothing -> (x, ctx)
-    
+    Just _ -> freshName (x ++ "'") ctx
+    Nothing -> (x, (x, NameBind) : ctx)
 
 -- Helper function to lookup the index of a variable in the context
 lookupIndex :: String -> Context -> Maybe Int
@@ -111,16 +114,15 @@ getIndexElement list index
     | otherwise = error ":'("                  -- Index is out of bounds
 
 ---------------- Complete Evaluator
-evaluator :: String -> String
-evaluator x = case parseLambda x of
+run :: Step -> Int -> String -> String
+run step fuel source = case parseLambda source of
     Left err -> show err
-    Right expr -> 
-        let (term, ctx) = termToNlTerm expr []
-        in termToString ctx (eval ctx term)
+    Right expr ->
+        let ctx = [(x, NameBind) | x <- freeVars expr]
+        in either id (termToString ctx) (eval step fuel (termToNlTerm expr ctx))
 
--- evaluator2 :: String -> String
--- evaluator2 x = case parseLambda x of
---     Left err -> show err
---     Right expr -> 
---         let (term, ctx) = termToNlTerm expr []
---         in termToString ctx $ eval' ctx (eval ctx term)
+evaluator :: String -> String
+evaluator = run eval' 10000
+
+normalize :: Int -> String -> String
+normalize = run normalStep
