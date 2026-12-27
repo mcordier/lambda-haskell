@@ -27,6 +27,7 @@ library
   exposed-modules:
       Evaluator
       Parser
+      SKI
   other-modules:
       Paths_lambda
   hs-source-dirs:
